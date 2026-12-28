@@ -10,3 +10,9 @@ local_infosiga_fixture <- function(env = parent.frame()) {
   )
   tmp
 }
+
+# `file://` URL of a fixture, to stand in for a download source.
+fixture_url <- function(name = "dados_infosiga.zip") {
+  path <- normalizePath(test_path("fixtures", name), winslash = "/")
+  paste0("file://", path)
+}
