@@ -89,7 +89,8 @@ test_that("a failed first download leaves nothing in the cache", {
   tmp <- file.path(withr::local_tempdir(), "cache")
   withr::local_options(list(
     infosigasp.cache_dir = tmp,
-    infosigasp.zip_url = "file:///nope/a.zip"
+    infosigasp.zip_url = "file:///nope/a.zip",
+    askYesNo = \(...) TRUE
   ))
 
   expect_error(

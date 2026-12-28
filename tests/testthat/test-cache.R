@@ -123,7 +123,8 @@ test_that("without the option, files land in the R user cache directory", {
   withr::local_envvar(R_USER_CACHE_DIR = user_cache)
   withr::local_options(list(
     infosigasp.cache_dir = NULL,
-    infosigasp.zip_url = fixture_url()
+    infosigasp.zip_url = fixture_url(),
+    askYesNo = \(...) TRUE
   ))
 
   read_infosiga("sinistros", quiet = TRUE)
@@ -214,6 +215,8 @@ test_that("cache information describes the files on disk", {
 
   expect_setequal(info$dataset, c(NA, "sinistros", "pessoas"))
   expect_identical(is.na(info$dataset), info$type == "source")
+  processed <- info[info$type == "processed", ]
+  expect_true(all(startsWith(basename(processed$path), processed$dataset)))
   expect_setequal(
     info$path,
     normalizePath(
@@ -222,6 +225,7 @@ test_that("cache information describes the files on disk", {
     )
   )
   expect_equal(info$size_mb * 1024^2, file.size(info$path))
+  expect_equal(info$modified, file.mtime(info$path))
 })
 
 test_that("clearing the source removes only the downloaded archive", {

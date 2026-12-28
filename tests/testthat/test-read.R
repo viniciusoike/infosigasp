@@ -142,7 +142,10 @@ test_that("a missing archive is downloaded automatically", {
   withr::local_options(list(infosigasp.cache_dir = tmp))
   fixture <- test_path("fixtures", "dados_infosiga.zip")
   url <- paste0("file://", normalizePath(fixture, winslash = "/"))
-  withr::local_options(list(infosigasp.zip_url = url))
+  withr::local_options(list(
+    infosigasp.zip_url = url,
+    askYesNo = \(...) TRUE
+  ))
 
   out <- read_infosiga("sinistros", quiet = TRUE)
   expect_s3_class(out, "tbl_df")
@@ -220,13 +223,13 @@ test_that("a refresh replaces the archive and the processed cache", {
 })
 
 test_that("an archive without the dataset files suggests a refresh", {
-  tmp <- withr::local_tempdir()
-  withr::local_options(list(infosigasp.cache_dir = tmp))
+  local_infosiga_fixture()
   # A valid ZIP archive that holds none of the INFOSIGA-SP CSV files.
-  file.copy(
+  stopifnot(file.copy(
     test_path("fixtures", "dicionario.zip"),
-    file.path(tmp, .infosiga_zip_name)
-  )
+    .infosiga_archive_path(),
+    overwrite = TRUE
+  ))
 
   expect_snapshot(read_infosiga("sinistros", quiet = TRUE), error = TRUE)
 })
