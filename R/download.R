@@ -108,7 +108,8 @@
 # Does the archive open on `con` finish with a complete end-of-central-directory
 # record? `utils::unzip()` can accept an archive that lost its last few bytes.
 # The record starts with "PK\5\6" and takes 22 bytes plus a comment of up to
-# 65535 bytes, whose length is stored in the last two of those 22.
+# 65535 bytes, whose length is stored in the last two of those 22. Only the last
+# signature counts, since the same bytes can also occur in an entry's comment.
 .infosiga_has_zip_end <- function(con, size) {
   n <- min(size, 22 + 65535)
   seek(con, size - n)
@@ -116,9 +117,12 @@
 
   signature <- as.raw(c(0x50, 0x4b, 0x05, 0x06))
   start <- grepRaw(signature, tail, fixed = TRUE, all = TRUE)
-  start <- start[start + 21 <= n]
+  if (length(start) == 0 || max(start) + 21 > n) {
+    return(FALSE)
+  }
+  start <- max(start)
   comment <- as.integer(tail[start + 20]) + 256 * as.integer(tail[start + 21])
-  any(start + 21 + comment <= n)
+  start + 21 + comment <= n
 }
 
 # Try ZIP sources in order, leaving the first valid archive at `destfile`.

@@ -86,6 +86,37 @@ test_that(".infosiga_download errors when every source fails", {
   )
 })
 
+test_that(".infosiga_is_zip ignores an end signature inside an entry comment", {
+  fixture <- test_path("fixtures", "dados_infosiga.zip")
+  bytes <- readBin(fixture, "raw", file.size(fixture))
+  # A complete but empty end record, stored as the comment of the last entry.
+  comment <- c(as.raw(c(0x50, 0x4b, 0x05, 0x06)), raw(18))
+  entry <- max(grepRaw(as.raw(c(0x50, 0x4b, 0x01, 0x02)), bytes, all = TRUE))
+  end <- length(bytes) - 21L
+  bytes[entry + 32L] <- as.raw(length(comment))
+  directory_size <- readBin(bytes[end + 12:15], "integer", endian = "little")
+  bytes[end + 12:15] <- writeBin(
+    directory_size + length(comment),
+    raw(),
+    endian = "little"
+  )
+  bytes <- append(bytes, comment, after = end - 1L)
+
+  path <- withr::local_tempfile(fileext = ".zip")
+  writeBin(bytes, path)
+  expect_true(.infosiga_is_zip(path))
+
+  accepted <- vapply(
+    1:22,
+    \(cut) {
+      writeBin(utils::head(bytes, -cut), path)
+      .infosiga_is_zip(path)
+    },
+    logical(1)
+  )
+  expect_identical(which(accepted), integer())
+})
+
 # Refresh --------------------------------------------------------------------
 
 test_that("a failed refresh leaves the cached archive intact", {
@@ -162,7 +193,6 @@ test_that("a refresh replaces the cached archive and leaves no other files", {
 })
 
 test_that("a refresh replaces a read-only cached archive", {
-  # Windows refuses to rename over a read-only file; the refresh errors there.
   skip_on_os("windows")
   local_infosiga_fixture()
   path <- .infosiga_archive_path()
@@ -176,6 +206,28 @@ test_that("a refresh replaces a read-only cached archive", {
 })
 
 # Saving failures ------------------------------------------------------------
+
+test_that("Windows keeps a read-only cached archive and reports the error", {
+  skip_if_not(.Platform$OS.type == "windows", "Windows only")
+  tmp <- local_infosiga_fixture()
+  path <- .infosiga_archive_path()
+  before <- tools::md5sum(path)
+  Sys.chmod(path, "444")
+  withr::defer(Sys.chmod(path, "644"))
+  withr::local_options(list(infosigasp.zip_url = fixture_url("dicionario.zip")))
+
+  error <- expect_error(
+    .infosiga_download(refresh = TRUE, quiet = TRUE),
+    "Could not save"
+  )
+
+  expect_match(conditionMessage(error), path, fixed = TRUE)
+  expect_identical(tools::md5sum(path), before)
+  expect_identical(
+    list.files(tmp, all.files = TRUE, no.. = TRUE),
+    .infosiga_zip_name
+  )
+})
 
 test_that("a cache directory that cannot be created is an error", {
   blocker <- withr::local_tempfile(lines = "not a directory")
