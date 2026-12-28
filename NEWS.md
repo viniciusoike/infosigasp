@@ -11,6 +11,8 @@
 * `read_infosiga()` now supports selective label standardization through `standardize = "municipios"`, `"cores"`, `"profissoes"` or `"all"`, while preserving source categories that cannot be harmonized safely. (#22)
 * `read_infosiga()` now preserves unexpected categorical, flag and integer representations and emits a warning instead of silently coercing them. (#22)
 * `read_infosiga()` no longer accepts the non-pushdown `year` argument; filter `ano_sinistro` after import when a year subset is needed. (#20)
+* Fixed `read_infosiga()` replacing a good cached archive with a truncated download. An incomplete or unreadable ZIP archive now counts as a failed source, so the next mirror is tried and the cached archive is kept.
+* Fixed `read_infosiga()` reporting a successful download when the archive could not be saved to the cache. It now stops with an error that names the path, and the previous archive stays intact.
 
 # infosigasp 0.1.0
 

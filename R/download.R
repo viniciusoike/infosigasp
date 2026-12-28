@@ -34,17 +34,39 @@
     ))
   }
 
-  # Move into place atomically only after a successful, non-empty download so a
-  # failed refresh never corrupts an existing cached archive. The cache
-  # directory is created lazily here, at the first actual write.
-  .infosiga_ensure_cache_dir()
-  file.copy(tmp, dest, overwrite = TRUE)
+  .infosiga_install_archive(tmp, dest)
 
   if (!quiet) {
     size_mb <- round(file.size(dest) / 1024^2, 1)
     cli::cli_alert_success(
       "Downloaded INFOSIGA-SP data ({size_mb} MB)."
     )
+  }
+  invisible(dest)
+}
+
+# Replace the cached archive with a validated download. The copy goes to a
+# temporary file next to `dest`, and only a complete copy is renamed over it, so
+# an interrupted or failed write leaves the existing archive as it was. The
+# cache directory is created lazily here, at the first actual write.
+.infosiga_install_archive <- function(path, dest) {
+  dir <- .infosiga_ensure_cache_dir()
+  staged <- tempfile(".dados_infosiga-", tmpdir = dir, fileext = ".zip")
+  on.exit(unlink(staged), add = TRUE)
+
+  # Base R reports these failures as warnings; the error below replaces them.
+  installed <- suppressWarnings(
+    file.copy(path, staged) &&
+      identical(file.size(staged), file.size(path)) &&
+      file.rename(staged, dest)
+  )
+
+  if (!installed) {
+    cli::cli_abort(c(
+      "Could not save the INFOSIGA-SP archive to {.path {dest}}.",
+      "i" = "Check that the directory is writable and has enough free space.",
+      "i" = "You can use another directory with {.code options(infosigasp.cache_dir = ...)}."
+    ))
   }
   invisible(dest)
 }
@@ -63,10 +85,11 @@
   if (!is.finite(as.numeric(built))) NA else built
 }
 
-# Cheap integrity check: does the file start with the ZIP local-file-header
-# magic bytes "PK\3\4"? This catches the common failure of a portal returning
-# an HTML error page (or a truncated/empty file) with a 200 status, without
-# the cost of decompressing the ~120 MB archive.
+# Cheap integrity check: is the file a complete, readable ZIP archive? It must
+# start with the local-file-header magic bytes "PK\3\4", which an HTML error page
+# served with a 200 status does not, and must have an intact central directory,
+# which sits at the end of the file and so is lost when a download is truncated.
+# Nothing is decompressed, so this stays cheap on the ~120 MB archive.
 .infosiga_is_zip <- function(path) {
   if (!file.exists(path) || file.size(path) < 4L) {
     return(FALSE)
@@ -74,11 +97,32 @@
   con <- file(path, "rb")
   on.exit(close(con), add = TRUE)
   magic <- readBin(con, "raw", n = 4L)
-  identical(magic, as.raw(c(0x50, 0x4b, 0x03, 0x04)))
+  if (!identical(magic, as.raw(c(0x50, 0x4b, 0x03, 0x04)))) {
+    return(FALSE)
+  }
+
+  listing <- tryCatch(utils::unzip(path, list = TRUE), error = \(e) NULL)
+  .infosiga_has_zip_end(con, file.size(path)) && NROW(listing) > 0
+}
+
+# Does the archive open on `con` finish with a complete end-of-central-directory
+# record? `utils::unzip()` can accept an archive that lost its last few bytes.
+# The record starts with "PK\5\6" and takes 22 bytes plus a comment of up to
+# 65535 bytes, whose length is stored in the last two of those 22.
+.infosiga_has_zip_end <- function(con, size) {
+  n <- min(size, 22 + 65535)
+  seek(con, size - n)
+  tail <- readBin(con, "raw", n = n)
+
+  signature <- as.raw(c(0x50, 0x4b, 0x05, 0x06))
+  start <- grepRaw(signature, tail, fixed = TRUE, all = TRUE)
+  start <- start[start + 21 <= n]
+  comment <- as.integer(tail[start + 20]) + 256 * as.integer(tail[start + 21])
+  any(start + 21 + comment <= n)
 }
 
 # Try ZIP sources in order, leaving the first valid archive at `destfile`.
-# Download errors and non-ZIP responses fall through to the next source.
+# Download errors and unreadable archives fall through to the next source.
 .infosiga_try_zip_sources <- function(
   urls,
   destfile,
