@@ -57,6 +57,8 @@
 <code><a href="../reference/read_infosiga.html">read_infosiga()</a></code> now preserves unexpected categorical, flag and integer representations and emits a warning instead of silently coercing them. (<a href="https://github.com/viniciusoike/infosigasp/issues/22" class="external-link">#22</a>)</li>
 <li>
 <code><a href="../reference/read_infosiga.html">read_infosiga()</a></code> no longer accepts the non-pushdown <code>year</code> argument; filter <code>ano_sinistro</code> after import when a year subset is needed. (<a href="https://github.com/viniciusoike/infosigasp/issues/20" class="external-link">#20</a>)</li>
+<li>Fixed <code><a href="../reference/read_infosiga.html">read_infosiga()</a></code> replacing a good cached archive with a truncated download. An incomplete or unreadable ZIP archive now counts as a failed source, so the next mirror is tried and the cached archive is kept.</li>
+<li>Fixed <code><a href="../reference/read_infosiga.html">read_infosiga()</a></code> reporting a successful download when the archive could not be saved to the cache. It now stops with an error that names the path, and the previous archive stays intact.</li>
 </ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.0" id="infosigasp-010">infosigasp 0.1.0<a class="anchor" aria-label="anchor" href="#infosigasp-010"></a></h2>

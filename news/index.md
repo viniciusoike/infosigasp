@@ -45,6 +45,16 @@
   no longer accepts the non-pushdown `year` argument; filter
   `ano_sinistro` after import when a year subset is needed.
   ([\#20](https://github.com/viniciusoike/infosigasp/issues/20))
+- Fixed
+  [`read_infosiga()`](https://viniciusoike.github.io/infosigasp/reference/read_infosiga.md)
+  replacing a good cached archive with a truncated download. An
+  incomplete or unreadable ZIP archive now counts as a failed source, so
+  the next mirror is tried and the cached archive is kept.
+- Fixed
+  [`read_infosiga()`](https://viniciusoike.github.io/infosigasp/reference/read_infosiga.md)
+  reporting a successful download when the archive could not be saved to
+  the cache. It now stops with an error that names the path, and the
+  previous archive stays intact.
 
 ## infosigasp 0.1.0
 
