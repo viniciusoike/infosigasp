@@ -115,3 +115,142 @@ test_that("cache information and clearing stay within the package cache", {
 test_that("cache clearing validates its controls", {
   expect_snapshot(clear_infosiga_cache(processed = NA), error = TRUE)
 })
+
+# Cache location ------------------------------------------------------------
+
+test_that("without the option, files land in the R user cache directory", {
+  user_cache <- withr::local_tempdir()
+  withr::local_envvar(R_USER_CACHE_DIR = user_cache)
+  withr::local_options(list(
+    infosigasp.cache_dir = NULL,
+    infosigasp.zip_url = fixture_url(),
+    askYesNo = \(...) TRUE
+  ))
+
+  read_infosiga("sinistros", quiet = TRUE)
+
+  expect_setequal(
+    dirname(list.files(user_cache, recursive = TRUE)),
+    c("R/infosigasp", "R/infosigasp/processed")
+  )
+})
+
+test_that("raw and typed reads never create a processed artifact", {
+  local_infosiga_fixture()
+
+  read_infosiga("sinistros", processing = "raw", quiet = TRUE)
+  read_infosiga("sinistros", processing = "typed", quiet = TRUE)
+
+  expect_identical(infosiga_cache_info()$type, "source")
+})
+
+# Processed cache recovery --------------------------------------------------
+
+test_that("a corrupt processed artifact is reported and rebuilt", {
+  local_infosiga_fixture()
+  expected <- read_infosiga("pessoas", quiet = TRUE)
+  path <- list.files(.infosiga_processed_dir(), full.names = TRUE)
+  writeLines("not an RDS file", path)
+
+  messages <- capture_messages(actual <- read_infosiga("pessoas"))
+
+  expect_match(messages, "Removed an invalid processed-cache file", all = FALSE)
+  expect_identical(actual, expected)
+})
+
+test_that("a processed artifact holding another dataset is not returned", {
+  local_infosiga_fixture()
+  expected <- read_infosiga("sinistros", quiet = TRUE)
+  sinistros_path <- list.files(.infosiga_processed_dir(), full.names = TRUE)
+  read_infosiga("pessoas", quiet = TRUE)
+  pessoas_path <- setdiff(
+    list.files(.infosiga_processed_dir(), full.names = TRUE),
+    sinistros_path
+  )
+  file.copy(pessoas_path, sinistros_path, overwrite = TRUE)
+
+  expect_identical(read_infosiga("sinistros", quiet = TRUE), expected)
+})
+
+test_that("a processed cache that cannot be written does not block the read", {
+  tmp <- local_infosiga_fixture()
+  expected <- read_infosiga("sinistros", cache = FALSE, quiet = TRUE)
+  # A regular file where the processed directory belongs makes the write fail
+  # on every platform, unlike permission bits.
+  blocker <- file.path(tmp, "processed")
+  writeLines("user file", blocker)
+
+  messages <- capture_messages(
+    actual <- suppressWarnings(read_infosiga("sinistros"))
+  )
+
+  expect_match(messages, "Could not save the processed cache", all = FALSE)
+  expect_identical(actual, expected)
+  expect_identical(readLines(blocker), "user file")
+})
+
+# Cache inspection and clearing ---------------------------------------------
+
+test_that("inspecting an empty cache returns no rows and creates nothing", {
+  tmp <- file.path(withr::local_tempdir(), "cache")
+  withr::local_options(list(infosigasp.cache_dir = tmp))
+
+  empty <- infosiga_cache_info()
+
+  expect_identical(nrow(empty), 0L)
+  expect_false(dir.exists(tmp))
+
+  # The empty result has the same columns and types as a populated one.
+  local_infosiga_fixture()
+  read_infosiga("sinistros", quiet = TRUE)
+  expect_identical(empty, infosiga_cache_info()[0, ])
+})
+
+test_that("cache information describes the files on disk", {
+  tmp <- local_infosiga_fixture()
+  read_infosiga("sinistros", quiet = TRUE)
+  read_infosiga("pessoas", quiet = TRUE)
+
+  info <- infosiga_cache_info()
+
+  expect_setequal(info$dataset, c(NA, "sinistros", "pessoas"))
+  expect_identical(is.na(info$dataset), info$type == "source")
+  processed <- info[info$type == "processed", ]
+  expect_true(all(startsWith(basename(processed$path), processed$dataset)))
+  expect_setequal(
+    info$path,
+    normalizePath(
+      list.files(tmp, recursive = TRUE, full.names = TRUE),
+      winslash = "/"
+    )
+  )
+  expect_equal(info$size_mb * 1024^2, file.size(info$path))
+  expect_equal(info$modified, file.mtime(info$path))
+})
+
+test_that("clearing the source removes only the downloaded archive", {
+  tmp <- local_infosiga_fixture()
+  unrelated <- file.path(tmp, "keep-me.txt")
+  writeLines("user file", unrelated)
+  read_infosiga("sinistros", quiet = TRUE)
+  archive <- .infosiga_archive_path()
+
+  removed <- clear_infosiga_cache(
+    processed = FALSE,
+    source = TRUE,
+    quiet = TRUE
+  )
+
+  expect_identical(removed, archive)
+  expect_false(file.exists(archive))
+  expect_identical(infosiga_cache_info()$type, "processed")
+  expect_true(file.exists(unrelated))
+})
+
+test_that("clearing reports how many cache entries were removed", {
+  local_infosiga_fixture()
+  read_infosiga("sinistros", quiet = TRUE)
+
+  expect_message(clear_infosiga_cache(source = TRUE), "Cleared 2 .* entries")
+  expect_message(clear_infosiga_cache(source = TRUE), "Cleared 0 .* entries")
+})

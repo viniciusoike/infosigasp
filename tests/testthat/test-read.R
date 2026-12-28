@@ -142,7 +142,10 @@ test_that("a missing archive is downloaded automatically", {
   withr::local_options(list(infosigasp.cache_dir = tmp))
   fixture <- test_path("fixtures", "dados_infosiga.zip")
   url <- paste0("file://", normalizePath(fixture, winslash = "/"))
-  withr::local_options(list(infosigasp.zip_url = url))
+  withr::local_options(list(
+    infosigasp.zip_url = url,
+    askYesNo = \(...) TRUE
+  ))
 
   out <- read_infosiga("sinistros", quiet = TRUE)
   expect_s3_class(out, "tbl_df")
@@ -179,4 +182,81 @@ test_that("standardisations can be applied through read_infosiga", {
     standardised,
     .infosiga_standardize(source, "veiculos", "cores")
   )
+})
+
+# Cache hits and refreshes --------------------------------------------------
+
+test_that("a refresh replaces the archive and the processed cache", {
+  local_infosiga_fixture()
+  read_infosiga("sinistros", quiet = TRUE)
+
+  # Shorten the processed artifact so that a cache hit is recognisable.
+  old_path <- list.files(.infosiga_processed_dir(), full.names = TRUE)
+  record <- readRDS(old_path)
+  record$data <- record$data[1, ]
+  saveRDS(record, old_path)
+  expect_identical(nrow(read_infosiga("sinistros", quiet = TRUE)), 1L)
+
+  # Publish an archive with the same members but another checksum by adding a
+  # one-byte ZIP comment, whose length is the last two bytes of the file.
+  fixture <- test_path("fixtures", "dados_infosiga.zip")
+  bytes <- readBin(fixture, "raw", n = file.size(fixture))
+  bytes[length(bytes) - 1L] <- as.raw(1L)
+  published <- withr::local_tempfile(fileext = ".zip")
+  writeBin(c(bytes, charToRaw("x")), published)
+  withr::local_options(list(
+    infosigasp.zip_url = paste0(
+      "file://",
+      normalizePath(published, winslash = "/")
+    )
+  ))
+
+  refreshed <- read_infosiga("sinistros", refresh = TRUE, quiet = TRUE)
+
+  expect_identical(nrow(refreshed), 30L)
+  expect_identical(
+    unname(tools::md5sum(.infosiga_archive_path())),
+    unname(tools::md5sum(published))
+  )
+  expect_false(file.exists(old_path))
+  expect_length(list.files(.infosiga_processed_dir()), 1L)
+})
+
+test_that("an archive without the dataset files suggests a refresh", {
+  local_infosiga_fixture()
+  # A valid ZIP archive that holds none of the INFOSIGA-SP CSV files.
+  stopifnot(file.copy(
+    test_path("fixtures", "dicionario.zip"),
+    .infosiga_archive_path(),
+    overwrite = TRUE
+  ))
+
+  expect_snapshot(read_infosiga("sinistros", quiet = TRUE), error = TRUE)
+})
+
+# Progress messages ---------------------------------------------------------
+
+test_that("reads report where the data came from and what was imported", {
+  local_infosiga_fixture()
+
+  expect_snapshot({
+    # The first clean read parses the source archive.
+    x <- read_infosiga("veiculos")
+    # Later clean reads reuse the processed cache.
+    x <- read_infosiga("veiculos")
+    x <- read_infosiga("veiculos", standardize = "cores")
+    # Other modes always parse the source archive.
+    x <- read_infosiga("veiculos", processing = "raw")
+    x <- read_infosiga("veiculos", standardize = "cores", cache = FALSE)
+  })
+})
+
+test_that("a refreshed read reports downloaded data", {
+  local_infosiga_fixture()
+  withr::local_options(list(infosigasp.zip_url = fixture_url()))
+
+  messages <- capture_messages(read_infosiga("sinistros", refresh = TRUE))
+
+  expect_match(messages, "from downloaded data", all = FALSE)
+  expect_no_match(messages, "local infosigasp cache")
 })

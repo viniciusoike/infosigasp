@@ -31,3 +31,12 @@ test_that("dictionary_infosiga validates its arguments", {
   )
   expect_snapshot(dictionary_infosiga(open = NA), error = TRUE)
 })
+
+test_that("open = TRUE sends the dictionary URL to the browser", {
+  opened <- NULL
+  withr::local_options(list(browser = \(url) opened <<- url))
+
+  url <- dictionary_infosiga("pessoas", open = TRUE)
+
+  expect_identical(opened, url)
+})

@@ -59,3 +59,71 @@ test_that(".infosiga_download errors when every source fails", {
     "Failed to download"
   )
 })
+
+# Refresh --------------------------------------------------------------------
+
+test_that("a failed refresh leaves the cached archive intact", {
+  tmp <- local_infosiga_fixture()
+  before <- tools::md5sum(.infosiga_archive_path())
+  html <- withr::local_tempfile(
+    lines = "<html>503 Service Unavailable</html>",
+    fileext = ".html"
+  )
+  withr::local_options(list(
+    infosigasp.zip_url = c(
+      "file:///nope/a.zip",
+      paste0("file://", normalizePath(html, winslash = "/"))
+    )
+  ))
+
+  expect_error(
+    suppressWarnings(.infosiga_download(refresh = TRUE, quiet = TRUE)),
+    "Failed to download"
+  )
+
+  expect_identical(tools::md5sum(.infosiga_archive_path()), before)
+  expect_identical(list.files(tmp), .infosiga_zip_name)
+})
+
+test_that("a failed first download leaves nothing in the cache", {
+  tmp <- file.path(withr::local_tempdir(), "cache")
+  withr::local_options(list(
+    infosigasp.cache_dir = tmp,
+    infosigasp.zip_url = "file:///nope/a.zip",
+    askYesNo = \(...) TRUE
+  ))
+
+  expect_error(
+    suppressWarnings(read_infosiga("sinistros", quiet = TRUE)),
+    "Failed to download"
+  )
+
+  expect_false(dir.exists(tmp))
+})
+
+# Progress messages ----------------------------------------------------------
+
+test_that("downloads report each failed source and the mirror used", {
+  withr::local_options(list(infosigasp.cache_dir = withr::local_tempdir()))
+  html <- withr::local_tempfile(lines = "<html></html>", fileext = ".html")
+  html_url <- paste0("file://", normalizePath(html, winslash = "/"))
+  withr::local_options(list(
+    infosigasp.zip_url = c("file:///nope/a.zip", html_url, fixture_url())
+  ))
+
+  messages <- capture_messages(
+    suppressWarnings(.infosiga_download(quiet = FALSE))
+  )
+
+  expect_length(messages, 6L)
+  expect_match(messages[[1]], "Downloading INFOSIGA-SP data")
+  expect_match(messages[[2]], "file:///nope/a.zip> failed:", fixed = TRUE)
+  expect_match(messages[[3]], paste0("mirror at <", html_url), fixed = TRUE)
+  expect_match(messages[[4]], "did not return a valid ZIP archive")
+  expect_match(
+    messages[[5]],
+    paste0("mirror at <", fixture_url()),
+    fixed = TRUE
+  )
+  expect_match(messages[[6]], "Downloaded INFOSIGA-SP data")
+})
